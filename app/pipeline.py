@@ -12,7 +12,7 @@ from app.auth import audio_url
 from app.config import get_settings
 from app.errors import CancelledJob, PipelineError, UserInputError
 from app.jobs import Job
-from app.llm import summarize_text, vision_extract, vision_figures, vision_ready
+from app.llm import model_installed, summarize_text, vision_extract, vision_figures
 from app.pdf_doc import PageWork, document_kind, prepare_image, prepare_pdf
 from app.textutil import (
     combine_pages,
@@ -50,7 +50,10 @@ async def run_job(job: Job, source: Path, suffix: str) -> None:
         job.status = "running"
         job.stage = "classify"
         job.message = "Classifying pages"
-        result = await process_document(source, suffix, source.parent, job.voice, job.speed, job)
+        model = job.model or get_settings().vision_model
+        result = await process_document(
+            source, suffix, source.parent, job.voice, job.speed, model, job
+        )
         if job.cancelled():
             job.status = "cancelled"
             job.message = "Cancelled"
@@ -96,6 +99,7 @@ async def process_document(
     job_dir: Path,
     voice: str,
     speed: float,
+    model: str,
     progress: Job,
 ) -> dict:
     settings = get_settings()
@@ -121,7 +125,7 @@ async def process_document(
     needs_model = any(page.extraction in {"vision", "native_text+vision"} for page in pages)
     model_ok, model_detail = (False, "")
     if needs_model or any(page.extraction != "skipped" for page in pages):
-        model_ok, model_detail = await asyncio.to_thread(vision_ready)
+        model_ok, model_detail = await asyncio.to_thread(model_installed, model)
 
     async def read_page(page: PageWork) -> tuple[int, str, str | None]:
         text = ""
@@ -131,9 +135,9 @@ async def process_document(
             if page.extraction == "skipped":
                 text = ""
             elif page.extraction == "vision":
-                text, error = await _read_vision_page(page, model_ok, model_detail, progress)
+                text, error = await _read_vision_page(page, model_ok, model_detail, model, progress)
             elif page.extraction == "native_text+vision":
-                text, error = await _read_mixed_page(page, model_ok, model_detail, progress)
+                text, error = await _read_mixed_page(page, model_ok, model_detail, model, progress)
             else:
                 text = page.text
         except CancelledJob:
@@ -168,7 +172,7 @@ async def process_document(
     if model_ok:
         progress.update(stage="summarize", message="Writing the summary")
         try:
-            summary = await _summarize(extracted, progress)
+            summary = await _summarize(extracted, model, progress)
         except CancelledJob:
             raise
         except PipelineError as exc:
@@ -215,6 +219,7 @@ async def process_document(
 
     return {
         "document_kind": document_kind(pages),
+        "model": model,
         "pages": progress.pages,
         "extracted_text": extracted,
         "summary_text": summary,
@@ -228,6 +233,7 @@ async def _read_vision_page(
     page: PageWork,
     model_ok: bool,
     model_detail: str,
+    model: str,
     progress: Job,
 ) -> tuple[str, str | None]:
     if page.image_path is None:
@@ -236,7 +242,7 @@ async def _read_vision_page(
         return "", model_detail
     async with _ollama():
         _ensure(progress)
-        text = await asyncio.to_thread(vision_extract, str(page.image_path.resolve()))
+        text = await asyncio.to_thread(vision_extract, str(page.image_path.resolve()), model)
     return text, None
 
 
@@ -244,6 +250,7 @@ async def _read_mixed_page(
     page: PageWork,
     model_ok: bool,
     model_detail: str,
+    model: str,
     progress: Job,
 ) -> tuple[str, str | None]:
     if not model_ok or page.image_path is None:
@@ -252,12 +259,12 @@ async def _read_mixed_page(
     async with _ollama():
         _ensure(progress)
         figure = await asyncio.to_thread(
-            vision_figures, str(page.image_path.resolve()), page.text
+            vision_figures, str(page.image_path.resolve()), page.text, model
         )
     return merge_body_and_figure(page.text, figure), None
 
 
-async def _summarize(text: str, progress: Job, depth: int = 0) -> str:
+async def _summarize(text: str, model: str, progress: Job, depth: int = 0) -> str:
     chunks = split_for_summary(text, 7000)
     if not chunks:
         return ""
@@ -266,7 +273,7 @@ async def _summarize(text: str, progress: Job, depth: int = 0) -> str:
         _ensure(progress)
         async with _ollama():
             _ensure(progress)
-            return await asyncio.to_thread(summarize_text, chunk, sentences)
+            return await asyncio.to_thread(summarize_text, chunk, sentences, model)
 
     if len(chunks) == 1 or depth >= 4:
         return await one(chunks[0] if len(chunks) == 1 else text[:7000], "3 to 5")
@@ -274,7 +281,7 @@ async def _summarize(text: str, progress: Job, depth: int = 0) -> str:
     _ensure(progress)
     combined = "\n\n".join(part for part in partials if part.strip())
     if len(combined) > 7000:
-        return await _summarize(combined, progress, depth + 1)
+        return await _summarize(combined, model, progress, depth + 1)
     return await one(combined, "3 to 5")
 
 

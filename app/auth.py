@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 from app.config import get_settings
 
 AUDIO_PATH = re.compile(r"^/api/jobs/([0-9a-f]{16})/audio/(full|summary)$")
-PUBLIC_PATHS = {"/", "/api/health", "/api/voices", "/favicon.ico"}
+PUBLIC_PATHS = {"/", "/api/health", "/api/voices", "/api/models", "/favicon.ico"}
 
 
 def issue_audio_token(job_id: str, kind: str, api_key: str) -> str:

@@ -4,6 +4,7 @@ const drop = document.querySelector("#drop");
 const dropTitle = document.querySelector("#drop-title");
 const keyField = document.querySelector("#key-field");
 const keyInput = document.querySelector("#api-key");
+const modelSelect = document.querySelector("#model");
 const voiceSelect = document.querySelector("#voice");
 const submitButton = document.querySelector("#submit");
 const cancelButton = document.querySelector("#cancel");
@@ -36,7 +37,10 @@ const PAGE_LABELS = {
 };
 
 let activeJob = null;
+let activeModelLabel = "";
 let pollToken = 0;
+let loadToken = 0;
+let speechDetail = "Speech model is resident";
 let limits = { max_pages: 40, max_upload_mb: 40 };
 
 keyInput.value = sessionStorage.getItem("reader.apiKey") || "";
@@ -93,6 +97,10 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   sessionStorage.setItem("reader.apiKey", keyInput.value.trim());
+  sessionStorage.setItem("reader.model", modelSelect.value);
+  activeModelLabel = modelSelect.selectedOptions[0]
+    ? modelSelect.selectedOptions[0].textContent
+    : modelSelect.value;
   const token = ++pollToken;
   activeJob = null;
   setBusy(true);
@@ -100,6 +108,7 @@ form.addEventListener("submit", async (event) => {
   statusNode.textContent = "Uploading…";
   const body = new FormData();
   body.append("file", file);
+  body.append("model", modelSelect.value);
   body.append("voice", voiceSelect.value);
   body.append("speed", document.querySelector("#speed").value);
   try {
@@ -161,11 +170,11 @@ function renderJob(job) {
     barFill.style.width = `${Math.round((done / job.pages_total) * 100)}%`;
   }
   const kind = job.result && job.result.document_kind;
-  if (kind) showKind(kind);
+  if (kind) showKind(kind, activeModelLabel);
 }
 
 function renderResult(result) {
-  showKind(result.document_kind);
+  showKind(result.document_kind, activeModelLabel);
   renderPages(result.pages || []);
   warningsNode.replaceChildren();
   (result.warnings || []).forEach((warning) => {
@@ -207,14 +216,15 @@ function renderPages(pages) {
   });
 }
 
-function showKind(kind) {
+function showKind(kind, modelLabel) {
   if (!kind) {
     kindNode.hidden = true;
     return;
   }
   kindNode.hidden = false;
   kindNode.className = `kind ${kind}`;
-  kindNode.textContent = KIND_LABELS[kind] || kind;
+  const label = KIND_LABELS[kind] || kind;
+  kindNode.textContent = modelLabel ? `${label} · ${modelLabel}` : label;
 }
 
 function setAudio(element, url) {
@@ -245,6 +255,9 @@ function setBusy(busy) {
   cancelButton.hidden = !busy;
   cancelButton.disabled = false;
   fileInput.disabled = busy;
+  modelSelect.disabled = busy;
+  voiceSelect.disabled = busy;
+  document.querySelector("#speed").disabled = busy;
 }
 
 function authHeaders() {
@@ -281,10 +294,56 @@ async function loadHealth() {
   }
   limits = payload;
   keyField.hidden = !payload.auth_required;
-  const vision = payload.vision_ready ? "Vision model is resident" : payload.vision_detail;
-  const speech = payload.tts_ready ? "Speech model is resident" : payload.tts_detail;
-  healthNode.textContent = `${vision}. ${speech}.`;
-  limitsNode.textContent = `Up to ${payload.max_pages} pages and ${payload.max_upload_mb} MB. Files are deleted after ${payload.retention_minutes} minutes. Digital pages are read from the file. Scans go to the vision model.`;
+  const vision = payload.vision_ready ? `${payload.vision_model} is resident` : payload.vision_detail;
+  speechDetail = payload.tts_ready ? "Speech model is resident" : payload.tts_detail;
+  healthNode.textContent = `${vision}. ${speechDetail}.`;
+  limitsNode.textContent = `Up to ${payload.max_pages} pages and ${payload.max_upload_mb} MB. Files are deleted after ${payload.retention_minutes} minutes. Digital pages are read from the file. Scans and the summary use the model you pick.`;
+}
+
+async function loadModels() {
+  const response = await fetch("/api/models");
+  if (!response.ok) return;
+  const payload = await readBody(response);
+  const models = payload.models || [];
+  if (!models.length) return;
+  const saved = sessionStorage.getItem("reader.model");
+  const preferred = models.some((item) => item.id === saved) ? saved : payload.default;
+  modelSelect.replaceChildren();
+  models.forEach((item) => {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.label;
+    option.selected = item.id === preferred;
+    modelSelect.append(option);
+  });
+}
+
+modelSelect.addEventListener("change", () => {
+  sessionStorage.setItem("reader.model", modelSelect.value);
+  loadSelectedModel();
+});
+
+async function loadSelectedModel() {
+  const model = modelSelect.value;
+  if (!model) return;
+  const token = ++loadToken;
+  modelSelect.disabled = true;
+  healthNode.textContent = `Loading ${model}…`;
+  const body = new FormData();
+  body.append("model", model);
+  try {
+    const response = await fetch("/api/models/load", { method: "POST", headers: authHeaders(), body });
+    const payload = await readBody(response);
+    if (token !== loadToken) return;
+    healthNode.textContent = response.ok
+      ? `${payload.model} is resident. ${speechDetail}.`
+      : (payload.detail || "The model could not be loaded.");
+  } catch {
+    if (token !== loadToken) return;
+    healthNode.textContent = "The server could not be reached.";
+  } finally {
+    if (token === loadToken) modelSelect.disabled = false;
+  }
 }
 
 async function loadVoices() {
@@ -304,3 +363,4 @@ async function loadVoices() {
 
 loadHealth();
 loadVoices();
+loadModels();

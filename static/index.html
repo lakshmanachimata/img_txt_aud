@@ -35,6 +35,12 @@
 
         <div class="options">
           <label>
+            <span>Model</span>
+            <select id="model" name="model">
+              <option value="qwen2.5vl:7b">qwen2.5vl:7b</option>
+            </select>
+          </label>
+          <label>
             <span>Voice</span>
             <select id="voice" name="voice">
               <option value="af_heart">Heart · American female</option>
@@ -54,7 +60,7 @@
           <button class="primary" id="submit" type="submit">Read document</button>
           <button class="ghost" id="cancel" type="button" hidden>Cancel</button>
         </div>
-        <p class="fine" id="limits">Digital pages are read from the file. Scans go to the vision model.</p>
+        <p class="fine" id="limits">Digital pages are read from the file. Scans and the summary use the model you pick.</p>
       </form>
     </section>
 

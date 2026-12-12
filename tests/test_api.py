@@ -98,13 +98,77 @@ def test_expired_job_folders_are_removed(tmp_path: Path):
     assert fresh.exists()
 
 
-def test_text_pdf_is_extracted_without_the_vision_model(tmp_path: Path):
+def test_model_choices_come_from_the_ollama_list_names():
+    from app.llm import models_from_list
+
+    listed = {
+        "models": [
+            {"name": "qwen2.5vl:32b", "details": {"family": "qwen25vl"}},
+            {"name": "mistral:latest", "details": {"family": "llama"}},
+            {"name": "nomic-embed-text:latest", "details": {"family": "nomic-bert"}},
+            {"name": "x/flux2-klein:4b", "details": {"family": ""}},
+            {"name": "qwen2.5:7b", "details": {"family": "qwen2"}},
+        ]
+    }
+    assert [item["id"] for item in models_from_list(listed)] == [
+        "qwen2.5vl:32b",
+        "mistral:latest",
+        "qwen2.5:7b",
+    ]
+    assert models_from_list(listed)[0]["label"] == "qwen2.5vl:32b"
+
+
+def test_model_choices_are_public_and_rejected_when_unknown(monkeypatch):
+    choices = [
+        {"id": "qwen2.5vl:7b", "label": "qwen2.5vl:7b"},
+        {"id": "qwen2.5:7b", "label": "qwen2.5:7b"},
+    ]
+    monkeypatch.setattr("app.llm.list_installed_models", lambda: choices)
+    monkeypatch.setattr("app.main.list_installed_models", lambda: choices)
+    with _client() as client:
+        listed = client.get("/api/models")
+        assert listed.status_code == 200
+        body = listed.json()
+        assert [item["id"] for item in body["models"]] == ["qwen2.5vl:7b", "qwen2.5:7b"]
+        rejected = client.post(
+            "/api/jobs",
+            headers={"X-API-Key": "test-key-value-123"},
+            data={"model": "missing:latest", "voice": "af_heart", "speed": "1"},
+            files={"file": ("note.png", b"\x89PNG\r\n", "image/png")},
+        )
+        assert rejected.status_code == 400
+        assert "Ollama list" in rejected.json()["detail"]
+
+
+def test_selecting_a_listed_model_loads_it(monkeypatch):
+    loaded: list[str] = []
+    choices = [{"id": "qwen2.5:7b", "label": "qwen2.5:7b"}]
+    monkeypatch.setattr("app.llm.list_installed_models", lambda: choices)
+    monkeypatch.setattr("app.main.load_model", lambda name: loaded.append(name) or (True, "Resident in memory."))
+    with _client() as client:
+        response = client.post(
+            "/api/models/load",
+            headers={"X-API-Key": "test-key-value-123"},
+            data={"model": "qwen2.5:7b"},
+        )
+        assert response.status_code == 200
+        assert response.json()["model"] == "qwen2.5:7b"
+        assert response.json()["ready"] is True
+        assert loaded == ["qwen2.5:7b"]
+
+
+def test_text_pdf_is_extracted_without_the_vision_model(tmp_path: Path, monkeypatch):
     import asyncio
 
     import pymupdf
 
     from app.jobs import create_job
     from app.pipeline import run_job
+
+    monkeypatch.setattr(
+        "app.pipeline.model_installed",
+        lambda _name: (False, "Model load skipped."),
+    )
 
     document = pymupdf.open()
     page = document.new_page()

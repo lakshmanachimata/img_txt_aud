@@ -24,6 +24,7 @@ class Job:
     error_code: int = 500
     voice: str = "af_heart"
     speed: float = 1.0
+    model: str = ""
     created_at: float = field(default_factory=time.time)
     task: object | None = None
     _cancelled: bool = False
@@ -87,6 +88,7 @@ def public_view(job: Job) -> dict:
         "pages_total": job.pages_total,
         "pages_done": job.pages_done,
         "pages": job.pages,
+        "model": job.model,
         "error": job.error,
         "result": job.result,
     }

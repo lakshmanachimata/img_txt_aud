@@ -18,7 +18,7 @@ from app.cleanup import cleanup_loop, purge_expired
 from app.config import ROOT, bind_problem, get_settings
 from app.errors import UserInputError
 from app.jobs import create_job, get_job, public_view
-from app.llm import mark_vision_skipped, vision_status
+from app.llm import list_installed_models, load_model, mark_vision_skipped, resolve_model, vision_status
 from app.pipeline import run_job
 from app.tts import load_tts, mark_tts_skipped, tts_status
 from app.validate import SUGGESTED_VOICES, validate_speed, validate_voice
@@ -111,13 +111,32 @@ async def voices():
     return {"voices": SUGGESTED_VOICES}
 
 
+@app.get("/api/models")
+async def models():
+    items = await asyncio.to_thread(list_installed_models)
+    default = get_settings().vision_model
+    if items and default not in {item["id"] for item in items}:
+        default = items[0]["id"]
+    return {"models": items, "default": default}
+
+
+@app.post("/api/models/load")
+async def load_selected_model(model: str = Form(...)):
+    name = await asyncio.to_thread(resolve_model, model)
+    ready, detail = await asyncio.to_thread(load_model, name)
+    if not ready:
+        raise HTTPException(status_code=503, detail=detail)
+    return {"model": name, "ready": True, "detail": detail}
+
+
 @app.post("/api/jobs", status_code=202)
 async def create_processing_job(
     file: UploadFile = File(...),
     voice: str = Form("af_heart"),
     speed: float = Form(1.0),
+    model: str = Form(""),
 ):
-    job = await _launch(file, voice, speed)
+    job = await _launch(file, voice, speed, model)
     return public_view(job)
 
 
@@ -154,9 +173,10 @@ async def process_image(
     file: UploadFile = File(...),
     voice: str = Form("af_heart"),
     speed: float = Form(1.0),
+    model: str = Form(""),
 ):
     """Wait for the full pipeline. Matches the single-shot curl workflow."""
-    job = await _launch(file, voice, speed)
+    job = await _launch(file, voice, speed, model)
     await job.task
     if job.status == "completed" and job.result is not None:
         return job.result
@@ -165,13 +185,15 @@ async def process_image(
     raise HTTPException(status_code=job.error_code or 500, detail=job.error or "Processing failed.")
 
 
-async def _launch(file: UploadFile, voice: str, speed: float):
+async def _launch(file: UploadFile, voice: str, speed: float, model: str):
     data, suffix = await _read_upload(file)
     voice_id, _lang = validate_voice(voice)
     speed_value = validate_speed(speed)
+    model_name = await asyncio.to_thread(resolve_model, model)
     job = create_job()
     job.voice = voice_id
     job.speed = speed_value
+    job.model = model_name
     job_dir = get_settings().jobs_dir / job.id
     job_dir.mkdir(parents=True, exist_ok=True)
     source = job_dir / f"source{suffix}"
