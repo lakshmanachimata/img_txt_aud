@@ -1,0 +1,12 @@
+# Front door for a tailnet. The Python app stays on 127.0.0.1:8000.
+# Replace the site name with this Mac's Tailscale MagicDNS name.
+# Keep the router from forwarding port 8000 or 443 to this machine.
+
+{
+	admin off
+}
+
+https://mac-mini.tailnet.ts.net {
+	encode gzip
+	reverse_proxy 127.0.0.1:8000
+}

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Reader</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="eyebrow">On this Mac</p>
+      <h1>Reader</h1>
+      <p class="lede">Turn an image or PDF into the original text, a short spoken summary, and audio. Each PDF page is classified before it is read.</p>
+    </div>
+    <p class="health" id="health" role="status">Checking the local models…</p>
+  </header>
+
+  <main>
+    <section class="panel compose" aria-labelledby="compose-title">
+      <h2 id="compose-title">Document</h2>
+      <form id="form">
+        <label class="key-field" id="key-field">
+          <span>API key</span>
+          <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Stored in this tab only">
+        </label>
+
+        <label class="drop" id="drop">
+          <input id="file" name="file" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf" required>
+          <span class="drop-kicker">Upload</span>
+          <span class="drop-title" id="drop-title">Drop an image or PDF</span>
+          <span class="drop-meta" id="drop-meta">PNG, JPEG, WEBP, or PDF</span>
+        </label>
+
+        <div class="options">
+          <label>
+            <span>Voice</span>
+            <select id="voice" name="voice">
+              <option value="af_heart">Heart · American female</option>
+            </select>
+          </label>
+          <label>
+            <span>Pace</span>
+            <select id="speed" name="speed">
+              <option value="0.85">Slower</option>
+              <option value="1" selected>Normal</option>
+              <option value="1.15">Faster</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="actions">
+          <button class="primary" id="submit" type="submit">Read document</button>
+          <button class="ghost" id="cancel" type="button" hidden>Cancel</button>
+        </div>
+        <p class="fine" id="limits">Digital pages are read from the file. Scans go to the vision model.</p>
+      </form>
+    </section>
+
+    <section class="panel output" aria-labelledby="output-title">
+      <div class="output-head">
+        <h2 id="output-title">Reading</h2>
+        <p class="kind" id="kind" hidden></p>
+      </div>
+      <p class="status" id="status" aria-live="polite">Nothing in progress.</p>
+      <div class="bar" id="bar" hidden><span id="bar-fill"></span></div>
+      <ol class="pages" id="pages"></ol>
+      <ul class="warnings" id="warnings"></ul>
+      <div id="reading" hidden>
+        <section class="block">
+          <div class="block-head">
+            <h3>Summary</h3>
+            <button type="button" class="text-button" id="copy-summary">Copy</button>
+          </div>
+          <p class="prose summary" id="summary-text"></p>
+          <audio id="summary-audio" controls preload="none"></audio>
+        </section>
+        <section class="block">
+          <div class="block-head">
+            <h3>Extracted text</h3>
+            <button type="button" class="text-button" id="copy-full">Copy</button>
+          </div>
+          <div class="prose full" id="full-text"></div>
+          <audio id="full-audio" controls preload="none"></audio>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
